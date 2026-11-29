@@ -9,12 +9,6 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-//lekérdezés gyak string/json
-app.get('/', (req, res) => {
-	res.send('HELLO SERVER!');
-	//res.json({ message: 'Server is running succesfully', sender: 'Lajos' });
-});
-
 //Minden game lekérdezés
 app.get('/api/games', async (req, res) => {
 	try {
@@ -26,7 +20,7 @@ app.get('/api/games', async (req, res) => {
 	}
 });
 
-// REGISZTRÁCIÓ
+//Regisztráció
 app.post('/api/register', async (req, res) => {
 	const { username, email, password } = req.body;
 
@@ -72,7 +66,7 @@ app.post('/api/register', async (req, res) => {
 	}
 });
 
-// BEJELENTKEZÉS
+//Bejelentkezés
 app.post('/api/login', async (req, res) => {
 	const { email, password } = req.body;
 
@@ -129,7 +123,7 @@ const verifyToken = (req, res, next) => {
 	});
 };
 
-// 1. Bejelentkezett felhasználó megszerzett achievement ID-jainak lekérése
+//Bejelentkezett felhasználó megszerzett achievement ID-jainak lekérése
 app.get('/api/user/achievements', verifyToken, async (req, res) => {
 	const userId = req.user.id;
 
@@ -138,15 +132,18 @@ app.get('/api/user/achievements', verifyToken, async (req, res) => {
 			'SELECT achievement_id FROM user_achievements WHERE user_id = ?',
 			[userId],
 		);
-		const unlockedIds = rows.map((row) => row.achievement_id);
+
+		const unlockedIds = rows.map((row) => Number(row.achievement_id));
 		res.json(unlockedIds);
 	} catch (error) {
 		console.error(error);
-		res.status(500).json({ error: 'Nem sikerült lekérni a megszerzett achievementeket.' });
+		res.status(500).json({
+			error: 'Nem sikerült lekérni a megszerzett achievementeket.',
+		});
 	}
 });
 
-// 2. Achievement kipipálása / pipálás visszavonása (Toggle)
+//Achievement kipipálása
 app.post('/api/achievements/:achievementId/toggle', verifyToken, async (req, res) => {
 	const userId = req.user.id;
 	const { achievementId } = req.params;
@@ -211,6 +208,67 @@ app.get('/api/games/:id', async (req, res) => {
 		console.error(error);
 		res.status(500).json({
 			error: 'Adatbázis hiba történt a játék adatainak lekérésekor.',
+		});
+	}
+});
+
+//Felhasználó profil és megszerzett achievementek
+app.get('/api/user/profile', verifyToken, async (req, res) => {
+	const userId = req.user.id;
+
+	try {
+		//Felhasználó alapadatai
+		const [userRows] = await db.query('SELECT id, username, email FROM users WHERE id = ?', [
+			userId,
+		]);
+
+		if (userRows.length === 0) {
+			return res.status(404).json({ error: 'A felhasználó nem található.' });
+		}
+
+		//Játékonkénti haladás (összes vs. megszerzett achievement)
+		const [gamesProgress] = await db.query(
+			`SELECT 
+				g.id,
+				g.title,
+				g.cover_image_url,
+				g.release_year,
+				COUNT(a.id) AS total_achievements,
+				COUNT(ua.achievement_id) AS unlocked_achievements
+			FROM games g
+			LEFT JOIN achievements a ON a.game_id = g.id
+			LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = ?
+			GROUP BY g.id, g.title, g.cover_image_url, g.release_year
+			ORDER BY g.title ASC`,
+			[userId],
+		);
+
+		//Összes megszerzett achievement részletei
+		const [unlockedAchievements] = await db.query(
+			`SELECT 
+				a.id,
+				a.title,
+				a.description,
+				a.icon_url,
+				g.id AS game_id,
+				g.title AS game_title
+			FROM user_achievements ua
+			INNER JOIN achievements a ON ua.achievement_id = a.id
+			INNER JOIN games g ON a.game_id = g.id
+			WHERE ua.user_id = ?
+			ORDER BY g.title ASC, a.id ASC`,
+			[userId],
+		);
+
+		res.json({
+			user: userRows[0],
+			gamesProgress,
+			unlockedAchievements,
+		});
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({
+			error: 'Adatbázis hiba történt a profiladatok lekérésekor.',
 		});
 	}
 });

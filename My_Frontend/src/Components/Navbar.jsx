@@ -90,6 +90,13 @@ function Navbar() {
 					>
 						{isLoggedIn ? (
 							<li>
+								<Link
+									to='/profile'
+									onClick={closeDropdown}
+									className='hover:bg-[#EAE3D2] active:bg-[#DFD6C1] active:text-stone-900'
+								>
+									Profile
+								</Link>
 								<button
 									type='button'
 									onClick={handleLogout}

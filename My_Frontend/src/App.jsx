@@ -1,6 +1,8 @@
 import { Route, BrowserRouter as Router, Routes } from 'react-router-dom';
 import Navbar from './Components/Navbar';
+import GameDetails from './Pages/Gamedetailspage';
 import Loginpage from './Pages/Loginpage';
+import Profilepage from './Pages/Profilepage';
 import Registerpage from './Pages/Registerpage';
 import Startpage from './Pages/Startpage';
 
@@ -13,6 +15,8 @@ function App() {
 					<Route path='/' element={<Startpage />} />
 					<Route path='/login' element={<Loginpage />} />
 					<Route path='/register' element={<Registerpage />} />
+					<Route path='/games/:id' element={<GameDetails />} />
+					<Route path='/profile' element={<Profilepage />} />
 				</Routes>
 			</div>
 		</Router>
