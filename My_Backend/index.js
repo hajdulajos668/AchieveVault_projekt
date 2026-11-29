@@ -112,6 +112,109 @@ app.post('/api/login', async (req, res) => {
 	}
 });
 
+const verifyToken = (req, res, next) => {
+	const authHeader = req.headers['authorization'];
+	const token = authHeader && authHeader.split(' ')[1];
+
+	if (!token) {
+		return res.status(401).json({ error: 'Hiányzó hitelesítési token. Jelentkezz be!' });
+	}
+
+	jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
+		if (err) {
+			return res.status(403).json({ error: 'Érvénytelen vagy lejárt token.' });
+		}
+		req.user = decoded;
+		next();
+	});
+};
+
+// 1. Bejelentkezett felhasználó megszerzett achievement ID-jainak lekérése
+app.get('/api/user/achievements', verifyToken, async (req, res) => {
+	const userId = req.user.id;
+
+	try {
+		const [rows] = await db.query(
+			'SELECT achievement_id FROM user_achievements WHERE user_id = ?',
+			[userId],
+		);
+		const unlockedIds = rows.map((row) => row.achievement_id);
+		res.json(unlockedIds);
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({ error: 'Nem sikerült lekérni a megszerzett achievementeket.' });
+	}
+});
+
+// 2. Achievement kipipálása / pipálás visszavonása (Toggle)
+app.post('/api/achievements/:achievementId/toggle', verifyToken, async (req, res) => {
+	const userId = req.user.id;
+	const { achievementId } = req.params;
+
+	try {
+		const [existing] = await db.query(
+			'SELECT * FROM user_achievements WHERE user_id = ? AND achievement_id = ?',
+			[userId, achievementId],
+		);
+
+		if (existing.length > 0) {
+			await db.query('DELETE FROM user_achievements WHERE user_id = ? AND achievement_id = ?', [
+				userId,
+				achievementId,
+			]);
+			return res.json({
+				achievementId: Number(achievementId),
+				unlocked: false,
+				message: 'Achievement visszavonva.',
+			});
+		} else {
+			await db.query('INSERT INTO user_achievements (user_id, achievement_id) VALUES (?, ?)', [
+				userId,
+				achievementId,
+			]);
+			return res.status(201).json({
+				achievementId: Number(achievementId),
+				unlocked: true,
+				message: 'Achievement megszerezve!',
+			});
+		}
+	} catch (error) {
+		if (error.code === 'ER_NO_REFERENCED_ROW_2') {
+			return res.status(404).json({ error: 'A megadott achievement nem létezik.' });
+		}
+		console.error(error);
+		res.status(500).json({ error: 'Adatbázis hiba történt a mentés során.' });
+	}
+});
+
+// Adott játék achievementetk lekérése
+app.get('/api/games/:id', async (req, res) => {
+	const { id } = req.params;
+
+	try {
+		const [gameRows] = await db.query('SELECT * FROM games WHERE id = ?', [id]);
+
+		if (gameRows.length === 0) {
+			return res.status(404).json({ error: 'A keresett játék nem található.' });
+		}
+
+		const [achievementRows] = await db.query(
+			'SELECT * FROM achievements WHERE game_id = ? ORDER BY id ASC',
+			[id],
+		);
+
+		res.json({
+			game: gameRows[0],
+			achievements: achievementRows,
+		});
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({
+			error: 'Adatbázis hiba történt a játék adatainak lekérésekor.',
+		});
+	}
+});
+
 // Server start
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
