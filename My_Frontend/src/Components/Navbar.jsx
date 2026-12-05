@@ -16,6 +16,17 @@ function Navbar() {
 		}
 	};
 
+	const checkIsAdmin = () => {
+		try {
+			const storedUser = localStorage.getItem('user');
+			if (!storedUser) return false;
+			const parsedUser = JSON.parse(storedUser);
+			return Boolean(parsedUser?.is_admin);
+		} catch {
+			return false;
+		}
+	};
+
 	const handleLogout = () => {
 		localStorage.removeItem('token');
 		localStorage.removeItem('user');
@@ -97,6 +108,15 @@ function Navbar() {
 								>
 									Profile
 								</Link>
+								{checkIsAdmin() && (
+									<Link
+										to='/admin'
+										onClick={closeDropdown}
+										className='hover:bg-[#EAE3D2] active:bg-[#DFD6C1] active:text-stone-900'
+									>
+										Admin
+									</Link>
+								)}
 								<button
 									type='button'
 									onClick={handleLogout}

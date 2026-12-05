@@ -69,28 +69,31 @@ app.post('/api/register', async (req, res) => {
 //Bejelentkezés
 app.post('/api/login', async (req, res) => {
 	const { email, password } = req.body;
-
-	if (!email || !password) {
-		return res.status(400).json({ error: 'Email and passwordd required.' });
-	}
-
 	try {
-		const [rows] = await db.query('SELECT * FROM users WHERE email = ?', [email.trim()]);
+		const [rows] = await db.query('SELECT * FROM users WHERE email = ?', [email]);
 
 		if (rows.length === 0) {
-			return res.status(401).json({ error: 'Wrong email or password.' });
+			return res.status(401).json({ error: 'Hibás e-mail-cím vagy jelszó.' });
 		}
 
 		const user = rows[0];
 		const isPasswordValid = await bcrypt.compare(password, user.password_hash);
 
 		if (!isPasswordValid) {
-			return res.status(401).json({ error: 'Wrong email or password.' });
+			return res.status(401).json({ error: 'Hibás e-mail-cím vagy jelszó.' });
 		}
 
-		const token = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_SECRET, {
-			expiresIn: '7d',
-		});
+		const isAdmin = Boolean(user.is_admin);
+
+		const token = jwt.sign(
+			{
+				id: user.id,
+				username: user.username,
+				is_admin: isAdmin,
+			},
+			process.env.JWT_SECRET,
+			{ expiresIn: '7d' },
+		);
 
 		res.json({
 			token,
@@ -98,11 +101,12 @@ app.post('/api/login', async (req, res) => {
 				id: user.id,
 				username: user.username,
 				email: user.email,
+				is_admin: isAdmin,
 			},
 		});
 	} catch (error) {
 		console.error(error);
-		res.status(500).json({ error: 'Database error durig login.' });
+		res.status(500).json({ error: 'Szerverhiba történt a bejelentkezés során.' });
 	}
 });
 
@@ -270,6 +274,111 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
 		res.status(500).json({
 			error: 'Adatbázis hiba történt a profiladatok lekérésekor.',
 		});
+	}
+});
+
+// Admin jogosultság ellenőrzése a dekódolt JWT tokenből
+const verifyAdmin = (req, res, next) => {
+	if (!req.user || !req.user.is_admin) {
+		return res
+			.status(403)
+			.json({ error: 'Ehhez a művelethez adminisztrátori jogosultság szükséges.' });
+	}
+	next();
+};
+
+// ÚJ JÁTÉK LÉTREHOZÁSA
+app.post('/api/games', verifyToken, verifyAdmin, async (req, res) => {
+	const { title, description, cover_image_url, release_year } = req.body;
+
+	if (!title || !title.trim()) {
+		return res.status(400).json({ error: 'A játék címe kötelező.' });
+	}
+
+	try {
+		const [result] = await db.query(
+			'INSERT INTO games (title, description, cover_image_url, release_year) VALUES (?, ?, ?, ?)',
+			[title.trim(), description || null, cover_image_url || null, release_year || null],
+		);
+
+		res.status(201).json({
+			id: result.insertId,
+			message: 'Játék sikeresen hozzáadva!',
+		});
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({ error: 'Adatbázis hiba a játék létrehozásakor.' });
+	}
+});
+
+// JÁTÉK ÉS KAPCSOLÓDÓ ACHIEVEMENTEK TÖRLÉSE
+app.delete('/api/games/:id', verifyToken, verifyAdmin, async (req, res) => {
+	const { id } = req.params;
+
+	try {
+		// Kapcsolódó felhasználói pipálások és achievementek eltávolítása a külső kulcsok miatt
+		await db.query(
+			`DELETE ua FROM user_achievements ua
+			 INNER JOIN achievements a ON ua.achievement_id = a.id
+			 WHERE a.game_id = ?`,
+			[id],
+		);
+		await db.query('DELETE FROM achievements WHERE game_id = ?', [id]);
+		const [result] = await db.query('DELETE FROM games WHERE id = ?', [id]);
+
+		if (result.affectedRows === 0) {
+			return res.status(404).json({ error: 'A játék nem található.' });
+		}
+
+		res.json({ message: 'Játék sikeresen törölve.' });
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({ error: 'Adatbázis hiba a játék törlésekor.' });
+	}
+});
+
+// ÚJ ACHIEVEMENT LÉTREHOZÁSA
+app.post('/api/achievements', verifyToken, verifyAdmin, async (req, res) => {
+	const { game_id, title, description, icon_url } = req.body;
+
+	if (!game_id || !title || !title.trim()) {
+		return res
+			.status(400)
+			.json({ error: 'A játék kiválasztása és az achievement neve kötelező.' });
+	}
+
+	try {
+		const [result] = await db.query(
+			'INSERT INTO achievements (game_id, title, description, icon_url) VALUES (?, ?, ?, ?)',
+			[Number(game_id), title.trim(), description || null, icon_url || null],
+		);
+
+		res.status(201).json({
+			id: result.insertId,
+			message: 'Achievement sikeresen létrehozva!',
+		});
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({ error: 'Adatbázis hiba az achievement létrehozásakor.' });
+	}
+});
+
+// ACHIEVEMENT TÖRLÉSE
+app.delete('/api/achievements/:id', verifyToken, verifyAdmin, async (req, res) => {
+	const { id } = req.params;
+
+	try {
+		await db.query('DELETE FROM user_achievements WHERE achievement_id = ?', [id]);
+		const [result] = await db.query('DELETE FROM achievements WHERE id = ?', [id]);
+
+		if (result.affectedRows === 0) {
+			return res.status(404).json({ error: 'Az achievement nem található.' });
+		}
+
+		res.json({ message: 'Achievement sikeresen törölve.' });
+	} catch (error) {
+		console.error(error);
+		res.status(500).json({ error: 'Adatbázis hiba az achievement törlésekor.' });
 	}
 });
 
